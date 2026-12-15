@@ -1,0 +1,26 @@
+{
+  "level": "readonly",
+  "maxElevationMinutes": 240,
+  "overrides": {},
+  "providers": {
+    "k8s": { "overrides": { "write": "ask" } }
+  },
+  "contexts": [
+    { "name": "production", "match": ["prod", "*-prod", "prod-*", "*production*"], "ceiling": "readonly" },
+    { "name": "management subscription", "match": ["11111111-2222-3333-4444-555555555555"], "ceiling": "readonly" },
+    { "name": "sandbox", "match": ["sandbox", "*-dev"], "ceiling": "operator" }
+  ],
+  "allowRules": [],
+  "denyRules": ["aws.lambda.invoke"],
+  "egress": { "allowHosts": ["localhost", "127.0.0.1", "github.com", "api.github.com", "registry.npmjs.org", "pypi.org", "files.pythonhosted.org"] },
+  "mcp": {
+    "cloudServers": [],
+    "nonCloudServers": [],
+    "nonCloud": { "write": "ask", "delete": "ask" },
+    "serverAllowlist": [],
+    "unlistedServer": "ask"
+  },
+  "injection": { "scan": true, "taintSession": true },
+  "bypassMode": "deny",
+  "audit": { "enabled": true }
+}

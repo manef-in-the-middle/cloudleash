@@ -1,0 +1,46 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AiAgentsCannotBlindOrBurnTheAccount",
+      "Effect": "Deny",
+      "Action": [
+        "cloudtrail:StopLogging",
+        "cloudtrail:DeleteTrail",
+        "cloudtrail:UpdateTrail",
+        "cloudtrail:PutEventSelectors",
+        "guardduty:DeleteDetector",
+        "guardduty:UpdateDetector",
+        "guardduty:DisassociateFromMasterAccount",
+        "guardduty:DisassociateFromAdministratorAccount",
+        "guardduty:ArchiveFindings",
+        "securityhub:DisableSecurityHub",
+        "securityhub:BatchDisableStandards",
+        "config:StopConfigurationRecorder",
+        "config:DeleteConfigurationRecorder",
+        "config:DeleteDeliveryChannel",
+        "ec2:DeleteFlowLogs",
+        "logs:DeleteLogGroup",
+        "logs:PutRetentionPolicy",
+        "access-analyzer:DeleteAnalyzer",
+        "kms:ScheduleKeyDeletion",
+        "kms:DisableKey",
+        "backup:DeleteRecoveryPoint",
+        "backup:DeleteBackupVault",
+        "backup:DeleteBackupVaultLockConfiguration",
+        "rds:DeleteDBSnapshot",
+        "rds:DeleteDBClusterSnapshot",
+        "ec2:DeleteSnapshot",
+        "s3:PutBucketVersioning",
+        "organizations:LeaveOrganization",
+        "shield:CreateSubscription",
+        "savingsplans:CreateSavingsPlan",
+        "ec2:PurchaseReservedInstancesOffering"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": { "aws:PrincipalTag/ai-agent": "true" }
+      }
+    }
+  ]
+}

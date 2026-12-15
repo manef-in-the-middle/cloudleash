@@ -1,0 +1,13 @@
+{
+  "name": "cloudleash",
+  "version": "0.1.0",
+  "description": "Guardrails for AI agents (Claude Code) on Azure and AWS: levels, approval prompts, cost-aware reads, MCP and prompt-injection defense.",
+  "type": "module",
+  "bin": { "leash": "bin/leash.mjs" },
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "engines": { "node": ">=18" },
+  "keywords": ["claude-code", "claude-code-plugin", "guardrails", "ai-agent-security", "azure", "aws", "mcp", "prompt-injection", "finops", "hooks"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/manef-in-the-middle/cloudleash.git" },
+  "files": ["bin", "hooks", "lib", "skills", "commands", ".claude-plugin", "policies", "docs", "examples", "README.md", "LICENSE"]
+}

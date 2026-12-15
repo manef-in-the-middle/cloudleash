@@ -1,0 +1,13 @@
+{
+  "name": "cloudleash",
+  "owner": { "name": "manef-in-the-middle", "url": "https://github.com/manef-in-the-middle" },
+  "metadata": { "description": "CloudLeash: cloud guardrails for Claude Code (Azure + AWS)." },
+  "plugins": [
+    {
+      "name": "cloudleash",
+      "source": "./",
+      "description": "Read-only by default. Approval prompts before deletes, IAM changes and billed queries. Blocks log/backup tampering, credential exfiltration and self-elevation. Azure CLI, Az PowerShell, AWS CLI, AWS Tools for PowerShell, Terraform, Bicep, kubectl, REST, SDK scripts and any MCP server.",
+      "version": "0.1.0"
+    }
+  ]
+}

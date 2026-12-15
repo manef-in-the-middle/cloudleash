@@ -1,0 +1,19 @@
+{
+  "Name": "AI Agent Reader (CloudLeash)",
+  "IsCustom": true,
+  "Description": "Control-plane reads for an AI agent: no data-plane access, no key listing, no Log Analytics / Application Insights table queries (Basic/Auxiliary tables are billed per GB scanned), no writes.",
+  "Actions": [
+    "*/read"
+  ],
+  "NotActions": [
+    "Microsoft.OperationalInsights/workspaces/query/*/read",
+    "Microsoft.OperationalInsights/workspaces/search/read",
+    "Microsoft.Insights/logs/*/read",
+    "Microsoft.SecurityInsights/*/read"
+  ],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": [
+    "/subscriptions/00000000-0000-0000-0000-000000000000"
+  ]
+}

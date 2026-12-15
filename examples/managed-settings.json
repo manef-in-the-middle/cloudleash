@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "cloudleash": { "source": { "source": "github", "repo": "manef-in-the-middle/cloudleash" } }
+  },
+  "enabledPlugins": { "cloudleash@cloudleash": true },
+  "allowManagedHooksOnly": true,
+  "permissions": {
+    "disableBypassPermissionsMode": "disable"
+  }
+}

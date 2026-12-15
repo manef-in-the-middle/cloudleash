@@ -1,0 +1,10 @@
+{
+  "name": "cloudleash",
+  "version": "0.1.0",
+  "description": "Guardrails for Claude Code on Azure and AWS: read-only / contributor / operator levels, approval prompts before deletes, cost-aware reads (Log Analytics Basic/Auxiliary, Athena, Logs Insights, Cost Explorer), MCP and prompt-injection defense, time-boxed elevation.",
+  "author": { "name": "manef-in-the-middle", "url": "https://github.com/manef-in-the-middle" },
+  "homepage": "https://github.com/manef-in-the-middle/cloudleash",
+  "repository": "https://github.com/manef-in-the-middle/cloudleash",
+  "license": "MIT",
+  "keywords": ["guardrails", "security", "azure", "aws", "mcp", "prompt-injection", "hooks", "finops", "least-privilege", "ai-agent-security"]
+}

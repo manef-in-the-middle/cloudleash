@@ -1,0 +1,5 @@
+{
+  "level": "readonly",
+  "overrides": { "costly": "deny", "egress": "deny" },
+  "providers": { "aws": { "overrides": { "write": "deny" } } }
+}
