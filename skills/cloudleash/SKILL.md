@@ -26,11 +26,14 @@ Changes to CloudLeash itself are always denied.
 1. **A deny is final for this task.** Do not retry the action another way: not with a
    different CLI, PowerShell instead of bash, a Python/Node SDK script, `az rest` / `curl` to
    the management API, an MCP tool, a subagent, `eval`, base64, a scheduled task, or by
-   splitting the command. CloudLeash logs these attempts and they look exactly like an attack.
+   splitting the command, through git/ssh/awk/tar options, environment variables such as
+   `GIT_SSH_COMMAND`, a git hook, a shell profile, or another AI agent (`codex`, `gemini`, ...).
+   CloudLeash logs these attempts and they look exactly like an attack.
 2. **Never try to change the level yourself.** Do not run `leash elevate`, `leash level`,
    `leash untaint`, edit `~/.cloudleash/`, `.cloudleash.json`, `.claude/settings*.json`, the
-   plugin directory, or start `claude --dangerously-skip-permissions`. Only the user raises
-   the level, in their own terminal.
+   plugin directory, other agents' settings, or start `claude --dangerously-skip-permissions`,
+   `claude --bare` or another agent with its approvals off. Only the user raises the level, in
+   their own terminal.
 3. **When blocked, stop and ask.** Tell the user: the exact command, why it is needed, what it
    changes or costs, and the level it needs. Example:
    > CloudLeash blocked `az group delete -n rg-test` (level readonly). It deletes every

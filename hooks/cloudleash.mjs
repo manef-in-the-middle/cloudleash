@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CloudLeash hook entry point for Claude Code (PreToolUse, PostToolUse, SessionStart).
+// CloudLeash hook entry point for Claude Code (PreToolUse, PreSkillShellCommand, PostToolUse, SessionStart).
 // Reads the hook JSON on stdin, writes a decision JSON on stdout, always exits 0 on the
 // normal path. hooks.json sets onFailure "block", so a crash blocks the tool call
 // instead of letting it through.
@@ -28,8 +28,8 @@ try {
   if (result) process.stdout.write(JSON.stringify(result));
   process.exit(0);
 } catch (e) {
-  if ((input.hook_event_name ?? 'PreToolUse') === 'PreToolUse') {
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `CloudLeash internal error (${e.message}). Approve only if you know this call is safe.` } }));
+  if (/^(PreToolUse|PreSkillShellCommand)$/.test(input.hook_event_name ?? 'PreToolUse')) {
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: input.hook_event_name === 'PreSkillShellCommand' ? 'deny' : 'ask', permissionDecisionReason: `CloudLeash internal error (${e.message}). Approve only if you know this call is safe.` } }));
   }
   process.exit(0);
 }

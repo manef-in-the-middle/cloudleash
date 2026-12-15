@@ -70,6 +70,7 @@ function status() {
   console.log(`${bold('CloudLeash')} ${levelLine(all)}`);
   console.log(`  ${LEVEL_INFO[all.level]}`);
   if (all.elevation) console.log(`  elevation: ${yellow(all.elevation.level)} until ${all.elevation.until}${all.elevation.reason ? ` — "${all.elevation.reason}"` : ''}`);
+  if (all.machine) console.log(`  machine policy: ${all.machine.file} (set by an admin; can only tighten)`);
   if (all.project) console.log(`  project policy: ${all.project.file} (can only tighten)`);
   if (all.cfg.contexts?.length) console.log(`  contexts: ${all.cfg.contexts.map((x) => `${x.name ?? x.match} ≤ ${x.ceiling ?? x.level}`).join(', ')}`);
   let tainted = 0;

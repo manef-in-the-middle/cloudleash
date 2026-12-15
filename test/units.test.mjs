@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { parseBash } from '../lib/bash.mjs';
 import { parsePwsh } from '../lib/pwsh.mjs';
 import { scanInjection } from '../lib/injection.mjs';
-import { postToolUse, preToolUse } from '../lib/hook.mjs';
+import { postToolUse, preToolUse, preSkillShellCommand } from '../lib/hook.mjs';
 import { findSecret } from '../lib/secrets.mjs';
-import { PRESETS } from '../lib/config.mjs';
-import { CATEGORIES, LEVELS } from '../lib/util.mjs';
+import { PRESETS, loadAll } from '../lib/config.mjs';
+import { CATEGORIES, LEVELS, LEVEL_RANK } from '../lib/util.mjs';
+import os from 'node:os';
 import { mkAll } from './helpers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -124,4 +125,29 @@ test('IFS tricks and PowerShell computed calls ask', async () => {
   assert.equal(ps("& ('a'+'z') group delete -n rg", 'readonly'), 'ask');
   assert.equal(ps(".('Remove-Az'+'ResourceGroup') -Name rg", 'readonly'), 'ask');
   assert.equal(ps('(Get-AzVM).Count', 'readonly'), 'allow');
+});
+
+test('a machine policy caps the level, fails closed when broken, and cannot loosen', () => {
+  const cwd = os.tmpdir();
+  const capped = loadAll({ cwd, env: {}, machine: { file: 'policy.json', data: { level: 'lockdown', maxElevationMinutes: 15 } } });
+  assert.equal(capped.level, 'lockdown');
+  assert.ok(capped.caps.some((c) => c.includes('policy.json')));
+  assert.ok(capped.cfg.maxElevationMinutes <= 15);
+  const broken = loadAll({ cwd, env: {}, machine: { file: 'policy.json', data: { __error: 'policy.json: bad JSON' } } });
+  assert.equal(broken.level, 'lockdown');
+  assert.ok(broken.errors.some((e) => e.includes('bad JSON')));
+  const loose = loadAll({ cwd, env: {}, machine: { file: 'policy.json', data: { level: 'breakglass' } } });
+  assert.equal(loose.level, loose.elevation ? loose.elevation.level : loose.base);
+  assert.ok(LEVEL_RANK[loose.level] <= LEVEL_RANK[loose.elevation?.level ?? loose.base]);
+});
+
+test('skill-injected shell commands: deny stays deny, ask becomes deny, safe ones pass', () => {
+  const all = mkAll('readonly');
+  const base = { hook_event_name: 'PreSkillShellCommand', tool_name: 'Bash', command_name: 'deploy', session_id: 't', cwd: os.tmpdir() };
+  const deny = preSkillShellCommand({ ...base, tool_input: { command: 'az group delete -n rg --yes' } }, { all, audit: false, taint: null });
+  assert.equal(deny.hookSpecificOutput.permissionDecision, 'deny');
+  const ask = preSkillShellCommand({ ...base, tool_input: { command: 'cat ~/.aws/credentials' } }, { all, audit: false, taint: null });
+  assert.equal(ask.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(ask.hookSpecificOutput.permissionDecisionReason, /cannot ask for approval/);
+  assert.equal(preSkillShellCommand({ ...base, tool_input: { command: 'git status --short' } }, { all, audit: false, taint: null }), null);
 });

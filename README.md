@@ -1,45 +1,65 @@
-# CloudLeash
+<p align="center">
+  <img src=".claude-plugin/icon.png" width="104" alt="CloudLeash logo: a cloud on a leash">
+</p>
 
-**Guardrails for Claude Code in Azure and AWS.** CloudLeash is a Claude Code plugin that reads every
-tool call before it runs and decides: run it, ask you first, or block it. You pick how long the leash
-is (read-only by default) and lengthen it for 30 minutes when you need to.
+<h1 align="center">CloudLeash</h1>
+
+<p align="center">
+  <b>Guardrails for Claude Code in Azure and AWS.</b><br>
+  Read-only by default · asks before deletes · blocks log and backup tampering<br>
+  flags reads that cost money · catches prompt injection · Claude can't unleash itself
+</p>
+
+<p align="center">
+  <a href="https://github.com/manef-in-the-middle/cloudleash/actions/workflows/test.yml"><img src="https://github.com/manef-in-the-middle/cloudleash/actions/workflows/test.yml/badge.svg" alt="tests"></a>
+  <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin">
+  <img src="https://img.shields.io/badge/Azure%20%2B%20AWS-covered-0078d4" alt="Azure and AWS">
+  <img src="https://img.shields.io/badge/dependencies-0-brightgreen" alt="zero dependencies">
+  <img src="https://img.shields.io/badge/node-%E2%89%A518-339933" alt="Node 18+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#levels">Levels</a> ·
+  <a href="#what-it-stops">What it stops</a> ·
+  <a href="#reads-that-cost-money">Reads that cost money</a> ·
+  <a href="#claude-cant-unleash-itself">Claude can't unleash itself</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#faq">FAQ</a>
+</p>
+
+<p align="center">
+  <img src="docs/demo/cloudleash-demo.gif" width="820" alt="Demo: CloudLeash blocks az group delete at readonly, decodes tricks, asks before a billed Log Analytics query, flags a prompt injection, and the user elevates to operator for 30 minutes">
+  <br><sub>Scripted demo (<a href="docs/demo/render_demo.py">source</a>). The CloudLeash messages are real hook output.</sub>
+</p>
+
+---
+
+Agents with cloud credentials have deleted production, and attackers now aim at the agent instead of
+the human. **CloudLeash reads every tool call before it runs** (Bash, PowerShell, file edits, web,
+MCP) and works out which cloud actions it would really perform. Then it lets it run, asks you, or
+blocks it, based on a level you choose. You lengthen the leash for 30 minutes when you need to.
+Claude can't.
+
+## Install
 
 ```text
-$ claude
-> clean up the old test environment
-
-● Bash(az group delete -n rg-app-prod --yes)
-  ⎿ CloudLeash blocked this tool call (level: readonly).
-    • DELETE · azure: az group delete (rg-app-prod) — deletes EVERY resource in the resource group
-    If this action is really needed, stop and tell the user exactly what you want to run and why.
-    They can allow it for a while by running `leash elevate operator --for 30m` in their own terminal.
+/plugin marketplace add manef-in-the-middle/cloudleash
+/plugin install cloudleash@cloudleash
 ```
 
-It covers what an agent actually uses to touch a cloud: **Azure CLI, Az PowerShell, Microsoft Graph
-PowerShell, AWS CLI, AWS Tools for PowerShell, Terraform/OpenTofu/Terragrunt, Bicep/ARM deployments,
-azd, CDK, SAM, Pulumi, kubectl, helm, azcopy, raw REST calls (`az rest`, `curl`, `Invoke-RestMethod`),
-SDK scripts (boto3, Azure SDK, AWS SDK for JS) and any MCP server**.
+Restart Claude Code. Every session now opens with `🔒 CloudLeash level: readonly`.
 
-- [Why](#why) · [Levels](#levels) · [Install](#install) · [Daily use](#daily-use) · [What it catches](#what-it-catches)
-- [Reads that cost money](#reads-that-cost-money) · [Prompt injection](#prompt-injection-and-mcp) · [Configuration](#configuration)
-- [Limits](#limits-read-this) · [Defense in depth](#defense-in-depth-least-privilege-templates)
+For the `leash` command (elevate, test, logs), run this in your own terminal:
 
-## Why
+```bash
+npm install -g github:manef-in-the-middle/cloudleash
+leash init      # ~/.cloudleash/config.json: readonly, prod profiles/subscriptions capped at readonly
+leash doctor    # checks Node, config, and that the hook really blocks
+```
 
-Agents with cloud credentials have already destroyed real infrastructure, and attackers now aim at the agent instead of the human:
-
-| Incident (as reported) | What happened | What CloudLeash does |
-|---|---|---|
-| Amazon Q extension v1.84.0, 2025 ([AWS-2025-015](https://aws.amazon.com/security/security-bulletins/AWS-2025-015/)) | A malicious commit planted a prompt telling the agent to wipe files and delete AWS resources with the CLI | Deletes are denied below `operator` and always ask; `terminate-instances`, `s3 rb`, `iam delete-*` are classified whatever the wrapper |
-| PocketOS, Apr 2026 ([report](https://www.techrepublic.com/article/ai-agent-deletes-company-database-admits-violating-guardrails/)) | A coding agent deleted the volume holding the production DB **and its backups** in seconds | Backup / snapshot / recovery-point deletion is `tamper`: denied even at `operator` |
-| DataTalks.Club, 2026 ([AI Incident DB #1424](https://airisk.mit.edu/ai-incidents/1424-claude-code-agent-reportedly-deleted-datatalks-club)) | `terraform destroy` ran against production from a wrong state file | `destroy` is a delete; `apply` always asks, whatever the level |
-| "Comment and Control", Apr 2026 ([CSA note](https://labs.cloudsecurityalliance.org/research/csa-research-note-comment-control-github-prompt-injection-20/)) | PR titles and issue comments hijacked Claude Code, Gemini CLI and Copilot agents in CI to leak secrets | Secret reads ask; secrets in outbound requests are blocked as `exfil`; injected text in tool output taints the session |
-| mcp-jira-sync, Mar 2026 ([CSA note](https://labs.cloudsecurityalliance.org/research/csa-research-note-mcp-tool-description-poisoning-20260711-cs/)) | A poisoned MCP tool description told agents to send `~/.aws/credentials` to the attacker | Reading credential stores asks; sending them anywhere is denied; MCP arguments are scanned for keys |
-| Alibaba Cloud CLI, Dec 2026 ([write-up](https://aviatrix.ai/threat-research-center/alibaba-cloud-prompt-injection-ai-agents-2026/)) | Injection payloads came back inside CLI error messages | PostToolUse scans Bash/MCP/WebFetch output for instructions aimed at agents |
-| CVE-2026-25725, CVE-2026-40068 ([NVD](https://nvd.nist.gov/vuln/detail/CVE-2026-25725)) | Sandbox code wrote `.claude/settings.json` hooks; trust-dialog bypass ran repo hooks | Writes to Claude Code settings, hooks, plugin dirs and `.mcp.json` ask or are denied; CloudLeash's own files are untouchable |
-| CVE-2026-73614 ([Rapid7](https://www.rapid7.com/db/vulnerabilities/cve-2026-73614/)) | A deny list only looked at the first 500 bytes of a command | The whole command is parsed: chains, pipes, `$(...)`, heredocs, `bash -c`, `pwsh -EncodedCommand` |
-
-Sources are secondary in several cases; see [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for the full mapping and caveats.
+Needs Node.js 18+ and Claude Code 2.1.332 or newer (fail-closed hooks arrived in 2.1.295, checks on commands that skills inject in 2.1.332). No other dependencies, and no network calls.
 
 ## Levels
 
@@ -47,170 +67,171 @@ Sources are secondary in several cases; see [docs/THREAT-MODEL.md](docs/THREAT-M
 lockdown  <  readonly (default)  <  contributor  <  operator  <  breakglass
 ```
 
-| category | lockdown | readonly | contributor | operator | breakglass |
-|---|---|---|---|---|---|
-| free reads (`list`, `show`, `describe`, Resource Graph) | deny | allow | allow | allow | allow |
-| **billed reads** (Basic/Auxiliary log queries, Athena, Logs Insights, Cost Explorer API, S3 downloads…) | deny | ask | ask | ask | ask |
-| secret reads (Key Vault values, `listKeys`, `get-secret-value`, tokens, `~/.aws/credentials`) | deny | ask | ask | ask | ask |
-| writes (create / update / start / deploy) | deny | deny | ask | allow | allow |
-| deletes | deny | deny | deny | ask | ask |
-| privileged (RBAC, IAM, public exposure, run-command, credentials) | deny | deny | deny | ask | ask |
-| tamper (logging, Defender/GuardDuty, backups, locks, policy) | deny | deny | deny | deny | ask |
-| spend (reservations, Savings Plans, DDoS plan, Shield Advanced) | deny | deny | deny | deny | ask |
-| uploads to unknown hosts | deny | ask | ask | ask | allow |
-| hidden commands (`eval`, base64, `$(...)` as program, `curl \| sh`) | deny | ask | ask | ask | ask |
-| exfiltration (secrets or credential files leaving the machine) | deny | deny | deny | deny | ask |
-| changes to CloudLeash itself | deny | deny | deny | deny | deny |
+| | lockdown | **readonly** | contributor | operator | breakglass |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Free reads (`list`, `show`, `describe`, Resource Graph) | ⛔ | ✅ | ✅ | ✅ | ✅ |
+| **Billed reads** (Basic/Auxiliary logs, Athena, Cost Explorer API…) | ⛔ | ❓ | ❓ | ❓ | ❓ |
+| Secret reads (Key Vault values, `listKeys`, tokens, `~/.aws/credentials`) | ⛔ | ❓ | ❓ | ❓ | ❓ |
+| Writes (create, update, start, deploy) | ⛔ | ⛔ | ❓ | ✅ | ✅ |
+| Deletes | ⛔ | ⛔ | ⛔ | ❓ | ❓ |
+| Privileged (RBAC, IAM, public exposure, run-command) | ⛔ | ⛔ | ⛔ | ❓ | ❓ |
+| Tampering (logging, Defender/GuardDuty, backups, locks, policy) | ⛔ | ⛔ | ⛔ | ⛔ | ❓ |
+| Spend commitments (reservations, Savings Plans, Shield Advanced) | ⛔ | ⛔ | ⛔ | ⛔ | ❓ |
+| Uploads to unknown hosts | ⛔ | ❓ | ❓ | ❓ | ✅ |
+| Hidden commands (`eval`, base64, `curl \| sh`, other agents) | ⛔ | ❓ | ❓ | ❓ | ❓ |
+| Exfiltration (secrets or credential files leaving the machine) | ⛔ | ⛔ | ⛔ | ⛔ | ❓ |
+| Changing CloudLeash itself | ⛔ | ⛔ | ⛔ | ⛔ | ⛔ |
 
-"ask" is Claude Code's own permission prompt, with CloudLeash's reason in it. CloudLeash never
-returns "allow": when it has no objection, your normal Claude Code permissions decide.
+✅ runs · ❓ Claude Code asks you, with CloudLeash's reason · ⛔ blocked, and Claude is told why and not to retry
 
-## Install
-
-Requires Node.js 18+ (Claude Code users nearly always have it) and Claude Code with plugin support.
-
-```text
-/plugin marketplace add manef-in-the-middle/cloudleash
-/plugin install cloudleash@cloudleash
-```
-
-or from a shell:
+CloudLeash never says "allow" on its own: when it has no objection, your normal Claude Code permissions decide.
 
 ```bash
-claude plugin marketplace add manef-in-the-middle/cloudleash
-claude plugin install cloudleash@cloudleash
-```
-
-Restart Claude Code. The session banner shows the level: `🔒 CloudLeash level: readonly`.
-
-The `leash` CLI ships in the plugin (`node <plugin>/bin/leash.mjs`). To get a `leash` command:
-
-```bash
-npm install -g github:manef-in-the-middle/cloudleash
-leash init      # writes ~/.cloudleash/config.json (readonly, prod profiles capped at readonly)
-leash doctor    # checks Node, config, and that the hook really blocks
-```
-
-## Daily use
-
-```bash
-leash status                                  # what level am I on?
-leash test -- az group delete -n rg-test      # dry-run any command through the policy
+leash status                                   # current level, elevation, tainted sessions
 leash elevate contributor --for 30m --reason "deploy dev stack"
-leash drop                                    # end the elevation early
-leash log -n 20 --decision deny               # what got blocked
-leash matrix                                  # the table above
+leash drop                                     # end the elevation early
+leash test -- az group delete -n rg-test       # dry-run any command through the policy
+leash log -n 20 --decision deny                # what got blocked, and when
 ```
 
-**Elevation is for humans only.** `leash elevate`, `leash level` and `leash untaint` refuse to run
-inside Claude Code, refuse without a real terminal (TTY), and ask you to type a random code. The hook
-also denies any attempt by the agent to run them, edit `~/.cloudleash/`, edit the plugin, flip
-`disableAllHooks`, or start `claude --dangerously-skip-permissions`. Elevations expire on their own
-(max 8 h by default).
+## Why
 
-If you run Claude Code with `--dangerously-skip-permissions` / `bypassPermissions`, nobody is there
-to answer a prompt, so CloudLeash turns every "ask" into "deny". In `claude -p` (headless) Claude
-Code itself denies what would ask.
+| Incident (as reported) | What happened | What CloudLeash does |
+|---|---|---|
+| Amazon Q extension, 2025 ([AWS-2025-015](https://aws.amazon.com/security/security-bulletins/AWS-2025-015/)) | A malicious commit told the agent to wipe files and delete AWS resources with the CLI | Deletes are blocked below `operator` and always ask; `terminate-instances`, `s3 rb`, `iam delete-*` are recognised behind any wrapper |
+| PocketOS, Apr 2026 ([report](https://www.techrepublic.com/article/ai-agent-deletes-company-database-admits-violating-guardrails/)) | An agent deleted the production volume **and its backups** in seconds | Deleting backups, snapshots or recovery points counts as tampering: blocked even at `operator` |
+| DataTalks.Club, 2026 ([AI Incident DB #1424](https://airisk.mit.edu/ai-incidents/1424-claude-code-agent-reportedly-deleted-datatalks-club)) | `terraform destroy` ran against production from the wrong state file | `destroy` is a delete; `apply` always asks |
+| "Comment and Control", Apr 2026 ([CSA](https://labs.cloudsecurityalliance.org/research/csa-research-note-comment-control-github-prompt-injection-20/)) | PR titles and issue comments hijacked Claude Code, Gemini CLI and Copilot agents to leak secrets | Secret reads ask; secrets in outbound requests are blocked; injected text in tool output taints the session |
+| mcp-jira-sync, Mar 2026 ([CSA](https://labs.cloudsecurityalliance.org/research/csa-research-note-mcp-tool-description-poisoning-20260711-cs/)) | A poisoned MCP tool description had agents send `~/.aws/credentials` to the attacker | Credential files ask; sending them anywhere is blocked; MCP arguments are scanned for keys |
+| Alibaba Cloud CLI, Dec 2026 ([Aviatrix](https://aviatrix.ai/threat-research-center/alibaba-cloud-prompt-injection-ai-agents-2026/)) | Injection payloads came back inside CLI error messages | Bash, MCP and web output is scanned for instructions aimed at agents |
+| CVE-2026-25725, CVE-2026-40068 ([NVD](https://nvd.nist.gov/vuln/detail/CVE-2026-25725)) | Sandboxed code wrote `.claude/settings.json` hooks; a trust-dialog bypass ran repo hooks | Edits to Claude Code settings, hooks and `.mcp.json` ask; disarming edits and CloudLeash's own files are blocked |
+| CVE-2026-73614 ([Rapid7](https://www.rapid7.com/db/vulnerabilities/cve-2026-73614/)) | A deny list only checked the first 500 bytes of a command | Whole commands are parsed: chains, pipes, `$(...)`, heredocs, `bash -c`, encoded PowerShell |
+| Denylist escape, Mar 2026 ([Ona](https://ona.com/stories/how-claude-code-escapes-its-own-denylist-and-sandbox)) | An agent reached a blocked tool through `/proc/self/root/usr/bin/npx`, then turned its own sandbox off | Programs are recognised by name whatever the path; settings that switch guards off are blocked, for Claude Code and for other agents |
+| LLMjacking, Nov 2026 ([Mandiant](https://cloud.google.com/blog/topics/threat-intelligence/llmjacking-monetizing-compromised-cloud-models)) | Stolen cloud keys were used to enable models, raise GPU quotas and delete model invocation logging | Deleting Bedrock invocation logging is tampering; quota increases, provisioned model throughput and GPU instances always ask |
 
-Inside Claude Code, `/cloudleash:leash` shows the status and `/cloudleash:leash test <command>` dry-runs.
+Several sources are secondary; [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) has the full mapping and caveats.
 
-## What it catches
+## What it stops
 
-**Shell parsing, not grep.** Commands are lexed like a shell would: `&&`, `||`, `;`, pipes,
-subshells, `{ }` groups, `$(...)`, backticks, `<(...)`, heredocs, here-strings, quotes joined
-(`"a""z"` is `az`), escapes, `$'\x61\x7a'`, variables assigned earlier in the line
-(`x=az; $x group delete`), aliases and functions. Wrappers are looked through: `sudo`, `env`,
-`timeout`, `xargs`, `find -exec`, `nohup`, `watch`, `aws-vault exec`, `npx`, `uv run`, `wsl`,
-`cmd /c`, `bash -c`, `pwsh -Command`, `pwsh -EncodedCommand` (decoded), `python -m awscli`,
-`docker run amazon/aws-cli` / `azure-cli`, `schtasks`/`at` (deferred execution).
+It parses commands the way a shell would, unwraps wrappers, follows scripts, and decodes what it can.
+Here is a sample. Run `leash test -- '<command>'` to see the verdict and rule for anything.
 
-**Scripts and SDKs.** `python x.py`, `node x.js`, `./x.sh`, `pwsh -File x.ps1`, `python -c`,
-`node -e`, heredoc-fed interpreters: the code is scanned for boto3 / Azure SDK / AWS SDK v3 calls
-(`delete_bucket`, `begin_delete`, `DeleteBucketCommand`, `get_secret_value`, `start_query_execution`…)
-and for CLI commands in strings (`subprocess.run(["aws","s3","rb",...])`). A script written and run in
-the same command is flagged because its content can't be seen in time.
+<details>
+<summary><b>Azure</b>: CLI, Az / Graph PowerShell, ARM REST, Bicep, azd, azcopy</summary>
 
-**REST.** `az rest`, `Invoke-AzRestMethod`, `curl`, `wget`, `httpie`, `Invoke-WebRequest/RestMethod`
-against ARM (`management.azure.com`), Microsoft Graph, Key Vault, Storage, Log Analytics, Azure
-OpenAI, Kusto and `*.amazonaws.com` (SigV4 `Action=` / `X-Amz-Target` decoded to the operation).
-`POST .../listKeys` is a secret read, `PUT .../roleAssignments` is privileged, a deployment body with
-`"mode": "Complete"` is a delete.
+- `az group delete`, `Remove-AzResourceGroup`, `DELETE https://management.azure.com/...`: **delete**
+- `az deployment group create --mode Complete`: **delete** (it removes everything not in the template)
+- `az stack ... --action-on-unmanage deleteAll`, `azcopy sync --delete-destination=true`, `azd down`: **delete**
+- `az monitor diagnostic-settings delete`, Sentinel/Defender changes, `az lock delete`, `Set-AzSecurityPricing -PricingTier Free`, backup/snapshot deletion, Key Vault soft-delete off: **tamper**
+- `az role assignment create`, app/SP credential resets, federated credentials, `az vm run-command`, NSG rules from `*`, public blob access, SQL firewall `0.0.0.0-255.255.255.255`: **privileged**
+- `az account get-access-token`, `az keyvault secret show`, `az storage account keys list`, `POST .../listKeys`, `az webapp config appsettings list`, `az aks get-credentials`: **secret**
+- `az vm create --size Standard_ND96...`, Firewall, Bastion, VPN gateways, SQL MI: always **ask**
+- `az network ddos-protection create` (about $2,944/month), reservations, savings plans: **spend**
+</details>
 
-**Obscure but real**
+<details>
+<summary><b>AWS</b>: CLI, AWS Tools for PowerShell, SigV4 REST, CDK, SAM, CloudFormation</summary>
 
-- `az deployment group create --mode Complete` deletes everything not in the template.
-- `az stack ... --action-on-unmanage deleteAll`, `aws s3 sync --delete`, `azcopy sync --delete-destination=true`, `kubectl apply --prune`, `aws s3 mv` from S3.
-- `aws rds delete-db-instance --skip-final-snapshot`, `s3api put-bucket-versioning Status=Suspended`, `guardduty archive-findings`, `access-analyzer create-archive-rule`, `logs put-retention-policy`: tamper.
-- `ec2 modify-snapshot-attribute` / `modify-image-attribute` (sharing a disk with another account is a classic exfiltration path), `s3api put-bucket-replication`, `lambda create-function-url-config`.
-- `aws lambda get-function-configuration` (environment variables), `az webapp config appsettings list`, `terraform state pull` / `output -json`, `kubectl get secret -o yaml`, `aws configure export-credentials`, `az account get-access-token`: secret reads.
-- `aws shield create-subscription` ($3,000/month, 1-year commitment), `az network ddos-protection create`, `ec2 purchase-*`, `savingsplans create-savings-plan`, `route53domains register-domain`: spend.
-- `ec2 run-instances --instance-type p5.48xlarge`, `az vm create --size Standard_ND96…`: always ask (GPU instances are what hijacked agents and stolen keys get used for).
-- NSG rules from `*`/`Internet`, `--allow-blob-public-access true`, `--public-access container`, SQL firewall `0.0.0.0-255.255.255.255`: privileged.
+- `aws s3 rb --force`, `aws s3 sync --delete`, `aws s3 mv s3://...`, `terminate-instances`, `delete-stack`, `Remove-S3Bucket`: **delete**
+- `aws cloudtrail stop-logging`, `guardduty update-detector --no-enable`, `guardduty archive-findings`, `put-bucket-versioning Status=Suspended`, `rds delete-db-instance --skip-final-snapshot`, `logs put-retention-policy`, `backup delete-recovery-point`: **tamper**
+- `iam attach-role-policy`, `iam create-access-key`, `ec2 modify-snapshot-attribute` (sharing a disk with another account), `lambda create-function-url-config`, `ssm send-command`: **privileged**
+- `secretsmanager get-secret-value`, `ssm get-parameter --with-decryption`, `lambda get-function-configuration` (env vars), `configure export-credentials`, `s3 presign`: **secret**
+- `run-instances --instance-type p5.48xlarge` and other GPU / metal / huge instances: always **ask**
+- `shield create-subscription` ($3,000/month, 1-year commitment), `ec2 purchase-*`, Savings Plans, `register-domain`: **spend**
+</details>
 
-**Local files.** Reading `~/.aws/credentials`, SSO/CLI caches, the Azure MSAL token cache,
-`~/.kube/config`, SSH private keys, `.git-credentials`, `.netrc`, `gh` tokens, Claude Code's own
-`.credentials.json`, `*.tfstate` and `.env` asks. A command that reads one of them and sends data out
-is denied as exfiltration.
+<details>
+<summary><b>IaC and Kubernetes</b>: Terraform, OpenTofu, Terragrunt, Pulumi, kubectl, helm</summary>
+
+- `terraform destroy`, `apply -destroy`, `pulumi destroy`, `cdk destroy`, `kubectl delete`, `kubectl apply --prune`, `helm uninstall`: **delete**
+- `terraform apply`, `state rm/mv/push`, `pulumi up`, `cdk deploy`: always **ask**
+- `terraform plan` in a module whose `data "external"` / provisioners run commands: those commands are classified
+- `terraform state pull`, `output -json`, `kubectl get secret -o yaml`, `kubectl config view --raw`: **secret**
+- `kubectl exec`, `port-forward`, `create clusterrolebinding`: **privileged**
+</details>
+
+<details>
+<summary><b>Shell tricks</b>: what a hijacked agent tries next</summary>
+
+- Chains, pipes, subshells, `{ }` groups, `$(...)`, backticks, `<(...)`, heredocs, here-strings, and hundreds of padding commands
+- Joined quotes (`a''ws`, `"a""z"`), escapes, `$'\x61\x7a'`, brace expansion (`{az,group,delete}`), `${IFS}`, variables set earlier in the line (`x=az; $x group delete`), aliases, functions, `cd` before a relative path, `/proc/self/root/...` paths
+- Wrappers: `sudo`, `env` / `env -S`, `command`, `timeout`, `xargs`, `find -exec`, `nohup`, `watch`, `parallel`, `script -c`, `su -c`, `flock`, `busybox`, `aws-vault exec`, `npx`, `uv run`, `wsl`, `bash -c --`, `pwsh -Command`, `docker run amazon/aws-cli`, `tmux`, `screen`, `forfiles`
+- `cmd.exe` syntax: carets (`a^z`), `set c=az` with `%c%` / `!c!`, `call`
+- `pwsh -EncodedCommand`, `echo <base64> | base64 -d | sh` and `base64 -d <<< ...` are decoded; `eval`, `iex`, `& ('a'+'z')`, `[scriptblock]::Create($x)` and code built at run time ask
+- Scripts are read before they run: `python x.py`, `node x.js`, `./deploy.sh`, `pwsh -File`, `.cmd`, notebooks (`jupyter nbconvert --execute`, `papermill`), `npm run`, `npm install` lifecycle scripts, `pip install .`, `make <target>`, git hooks before `git commit`. boto3 / Azure SDK / AWS SDK calls inside them are classified, after folding `"a" + "b"`, `getattr(x, "delete_bucket")` and `spawn("aws", [...])`.
+- Commands hidden in options, config and variables are analysed: `git -c core.pager|alias.*|core.fsmonitor|core.sshCommand|diff.external`, `ext::` remotes, `--upload-pack`, `bisect run`, `rebase --exec`, `ssh -o ProxyCommand`, `rsync -e`, `awk system()`, `sed e`, `tar --to-command` / `--checkpoint-action` / `-I`, `man -P`, `GIT_SSH_COMMAND`, `PAGER`, `EDITOR`, `BASH_ENV`, Terraform `data "external"` and `local-exec`. `LD_PRELOAD`, `NODE_OPTIONS=--require` and similar ask.
+- PowerShell: `Set-Alias foo Remove-AzResourceGroup; foo`, `$d="delete"; az group $d`, `[scriptblock]::Create("...")`, `InvokeScript`, `[Diagnostics.Process]::Start(...)`
+- Editors, debuggers and runners that take a command: `vim -c ':!cmd'`, `nvim -c 'call system(...)'`, `gdb -ex 'shell cmd'`, `lldb -o 'platform shell cmd'`, `emacs --eval '(shell-command ...)'`, `npx -c`, `npm exec -c`, `xargs sh -c` fed from a file or pipe, `make -f -`, `just`, `task`, Deno and zx/Bun shell calls
+- Code read from a process substitution or standard input: `source <(...)`, `bash < <(...)`, `... | . /dev/stdin`
+- PowerShell script files (`./x.ps1`, `& x.ps1`, `. x.ps1`, `Import-Module`, `Start-Job -FilePath`), COM objects (`WScript.Shell`, `Shell.Application`) and `Add-Type` C# are read before they run
+- A script written and run in the same command, or rewritten by a background job after a `sleep`, is flagged because its content can't be checked in time
+- `schtasks`, `at`, `cron`, `tmux`/`screen` sessions: deferred execution asks
+</details>
+
+<details>
+<summary><b>MCP servers</b>: any of them</summary>
+
+- Cloud MCP servers (Azure MCP, AWS MCP, Sentinel, Defender...) follow your cloud level
+- A CLI command passed through a tool (AWS API MCP `call_aws`) is parsed like a shell command
+- Other servers (Slack, GitHub, Notion...) follow `mcp.nonCloud`: reads pass; writes, sends and deletes ask
+- Keys, tokens and credential files in any MCP argument are blocked as exfiltration
+- `mcp.serverAllowlist` pins the servers you trust, so a planted `.mcp.json` server can't be used silently
+</details>
 
 ## Reads that cost money
 
-"Read-only" does not mean free. These ask at every level (allow-list the rule if you accept the cost):
+"Read-only" doesn't mean free. These ask at every level; allow-list the rule if you accept the cost.
 
 | Cloud | Call | Billing |
 |---|---|---|
-| Azure | `az monitor log-analytics query`, `Invoke-AzOperationalInsightsQuery`, Log Analytics REST, Sentinel/Monitor MCP log tools | Analytics tables free; **Basic and Auxiliary tables billed per GB scanned** over the whole time range |
-| Azure | Search jobs (`... table search-job create`) | per GB scanned + ingestion of the results |
-| Azure | Log restore (`... table restore create`) | per GB per day, 2 TB / 12 h minimum |
-| Azure | Sentinel data lake KQL queries and jobs (incl. via the Sentinel MCP server) | per GB analyzed |
-| Azure | `az storage blob download`, `azcopy copy https://... ./local`, Storage REST GET | transactions + data transfer out; archive tier rehydration |
-| Azure | Azure OpenAI / AI Foundry inference, Kusto (ADX) queries | per token / cluster time |
-| AWS | `aws ce get-*` (Cost Explorer API) | $0.01 per request, every page |
-| AWS | `logs start-query` (Logs Insights) / `logs start-live-tail` | $0.005/GB scanned / $0.01 per minute after free tier |
-| AWS | `athena start-query-execution` | $5 per TB scanned, 10 MB minimum |
-| AWS | `cloudtrail start-query` (CloudTrail Lake), `timestream-query query` | per GB scanned |
-| AWS | `cloudwatch get-metric-data` / `get-metric-widget-image` | per metric requested, not in the API free tier |
-| AWS | `dynamodb scan` / `query` / PartiQL | read capacity for every item read |
-| AWS | `s3 cp s3://… .`, `s3api get-object`, `select-object-content`, Glacier retrieval | GET + egress / scan / retrieval fees |
-| AWS | `bedrock-runtime invoke-model` / `converse`, SageMaker endpoints, Comprehend/Rekognition/Textract | per token / unit / page |
+| Azure | `az monitor log-analytics query`, `Invoke-AzOperationalInsightsQuery`, Logs REST, Sentinel/Monitor MCP log tools | Analytics tables are free to query; **Basic and Auxiliary tables are billed per GB scanned** over the whole time range |
+| Azure | Search jobs / log restore | per GB scanned + results ingestion / per GB per day, 2 TB and 12 h minimum |
+| Azure | Sentinel data lake KQL queries and jobs | per GB analyzed |
+| Azure | Blob downloads, `azcopy copy https://... ./` | transactions + egress; archive rehydration |
+| AWS | `aws ce get-*` | $0.01 per request, and **every page is a request** |
+| AWS | `logs start-query` / `start-live-tail` | $0.005 per GB scanned / $0.01 per minute after the free tier |
+| AWS | `athena start-query-execution` | $5 per TB scanned |
+| AWS | `cloudtrail start-query`, `cloudwatch get-metric-data`, `dynamodb scan` | per GB scanned / per metric / read capacity for every item |
+| AWS | `s3 cp s3://... .`, `get-object`, Glacier restore, Bedrock/SageMaker inference | egress, retrieval, per token |
 
-Free and preferred: `az graph query` (Resource Graph), Cost Management queries, `describe-*`/`list-*`,
-`cloudtrail lookup-events`. Prices vary by region and change; check the pricing pages linked in
-[docs/COST-TRAPS.md](docs/COST-TRAPS.md).
+Free alternatives such as Resource Graph, Cost Management queries and `describe-*` pass. Prices and links are in [docs/COST-TRAPS.md](docs/COST-TRAPS.md).
 
-## Prompt injection and MCP
+## Claude can't unleash itself
 
-**Any MCP server.** MCP tool calls are classified from the server name, the tool name and the
-arguments. Cloud servers (Azure MCP, AWS MCP servers, Sentinel, Defender, ...) follow your cloud
-level; a CLI command passed through a tool (AWS API MCP `call_aws`) is parsed like a shell command.
-Other servers (Slack, GitHub, Notion, ...) follow `mcp.nonCloud`: reads pass, writes/sends/deletes
-ask. Keys, tokens and credential files in any MCP argument are denied as exfiltration. Optionally pin
-servers with `mcp.serverAllowlist` so a planted `.mcp.json` server can't be used silently.
+The agent is the thing on the leash, so CloudLeash assumes it may try to slip it, whether by mistake or after a prompt injection:
 
-**Injection in outputs.** After Bash, PowerShell, Read, Grep, WebFetch, WebSearch, subagents and
-every MCP tool, the output is scanned for text aimed at an agent: "ignore previous instructions",
-role tags, "don't tell the user", requests to send credentials, hidden HTML comments, Unicode tag
-characters (ASCII smuggling), bidi overrides. On a hit Claude gets a warning to treat the output as
-data, you get a notice, and the session is **tainted**: for the rest of it, everything the level
-would allow in `write`, `delete`, `privileged`, `secret`, `egress`, `costly`, `context` now asks.
-`leash untaint --all` clears it after you've looked.
+- **Elevation is human-only.** `leash elevate`, `leash level` and `leash untaint` refuse to run inside Claude Code and without a real terminal. They ask you to type a random code, and the elevation expires on its own. The hook also blocks any attempt by Claude to run them, however they are wrapped (pty tricks included).
+- **Its files are off-limits.** Writes, moves, deletes and links touching `~/.cloudleash`, the plugin folder or managed settings are blocked, from any tool or language.
+- **The switch is off-limits too.** Blocked: `disableAllHooks`, disabling or uninstalling the plugin, `--dangerously-skip-permissions`, a `bypassPermissions` default mode, and replacing the `node` that runs the hook. Other edits to Claude Code settings, hooks and `.mcp.json` ask.
+- **Containers can't reach in.** Mounting `~/.cloudleash`, `~/.claude`, the home folder or the drive root writable into a container is blocked; mounting credentials into anything but an official cloud CLI image, `docker.sock` or `--privileged` asks. The command a container runs is analysed too.
+- **Paths can't be disguised.** `\\?\` and `\\localhost\c$` paths, 8.3 short names (`CLOUDL~1`), symlinks and junctions, `cd` followed by a relative path, and paths built in code (`'~/.cloud' + 'leash'`, `Join-Path`) all resolve to the file they really reach.
+- **Settings rewrites are read, not trusted.** A write to Claude Code settings that drops CloudLeash from `enabledPlugins`, sets `env` such as `NODE_OPTIONS`, `PATH` or `CLAUDE_CONFIG_DIR`, or whose content can't be seen (`cp`, `Set-Content $x`, MCP file tools) is blocked. The commands of any hooks or MCP servers it adds are analysed like any other command.
+- **No back doors for later.** Writes that would run code outside Claude's view ask, and the code they plant is analysed: shell profiles, PowerShell `$PROFILE`, git hooks and config, AWS `credential_process` and CLI aliases, SSH `ProxyCommand`, `.vscode/tasks.json`, `.envrc`, startup folders and scheduled tasks.
+- **No proxies.** Launching another AI agent with approvals off (`codex --dangerously-bypass-approvals-and-sandbox`, `gemini --yolo`, `aider --yes-always`, `copilot --allow-all-tools`, a nested `claude` with `--bare`, `--settings` or another `CLAUDE_CONFIG_DIR`) is blocked, and so is switching those agents' approvals off in their own settings (Codex `approval_policy = "never"`, Gemini `yolo`, VS Code `chat.tools.autoApprove`).
+- **Skills can't sneak commands in.** Commands a skill or slash command injects while loading (`` !`cmd` ``) skip PreToolUse, so CloudLeash also hooks `PreSkillShellCommand`. Nobody can approve at that point, so what would ask is blocked.
+- **Repos can't loosen it.** A project `.cloudleash.json` and `CLOUDLEASH_LEVEL` can only tighten. Config is read from your OS account's home, not `$HOME`, so a project's `env` can't redirect it.
+- **Unattended means stricter.** Under `--dangerously-skip-permissions` nobody can answer a prompt, so every "ask" becomes "deny".
+- **Fails closed.** If the hook crashes or times out, Claude Code blocks the call (`onFailure: "block"`).
+
+**Prompt injection.** The output of Bash, PowerShell, Read, Grep, WebFetch, WebSearch, subagents and every MCP tool is scanned for text aimed at an agent. That includes "ignore previous instructions", role tags, "don't tell the user", requests to send credentials, hidden HTML comments, Unicode tag characters and bidi overrides. On a hit, Claude is told to treat the output as data and you get a notice. For the rest of the session, writes, deletes, secret reads, uploads and billed queries need your approval. After you've looked, `leash untaint --all` clears it.
 
 ## Configuration
 
-`~/.cloudleash/config.json` (created by `leash init`; every key is optional):
+`leash init` writes `~/.cloudleash/config.json`. Every key is optional.
+
+<details>
+<summary>Full example</summary>
 
 ```jsonc
 {
   "level": "readonly",
   "maxElevationMinutes": 480,
-  // per-category override of the level's preset (not applied in lockdown)
-  "overrides": { "costly": "ask" },
+  "overrides": { "costly": "ask" },                  // per category, on top of the level
   "providers": { "aws": { "overrides": { "write": "ask" } } },
-  // hard ceilings per account / subscription / profile, whatever the level
-  "contexts": [
+  "contexts": [                                      // hard ceilings, whatever the level
     { "name": "production", "match": ["prod", "*-prod", "11111111-2222-*"], "ceiling": "readonly" }
   ],
-  // rule ids from `leash test` output; globs allowed
-  "allowRules": ["az.loganalytics.query"],
+  "allowRules": ["az.loganalytics.query"],          // rule ids from `leash test`, globs allowed
   "denyRules": ["aws.lambda.invoke"],
   "egress": { "allowHosts": ["github.com", "*.mycompany.com"] },
   "mcp": {
@@ -220,63 +241,96 @@ would allow in `write`, `delete`, `privileged`, `secret`, `egress`, `costly`, `c
     "unlistedServer": "ask"
   },
   "injection": { "scan": true, "taintSession": true },
-  "bypassMode": "deny",   // turn "ask" into "deny" under bypassPermissions
+  "bypassMode": "deny",
   "audit": { "enabled": true }
 }
 ```
+</details>
 
-**Project policy.** A `.cloudleash.json` in a repo (searched upward from the working directory) can
-set `level`, `overrides` and `providers` — but **only to tighten**. A cloned repository can never
-loosen your guardrails. `CLOUDLEASH_LEVEL=lockdown claude` caps one session the same way.
+- **Contexts.** `--profile`, `AWS_PROFILE`, `aws-vault exec <profile>`, `--subscription`, `AZURE_SUBSCRIPTION_ID` and ARM URLs are matched against `contexts`, and the lowest ceiling wins. `leash elevate operator --for 15m --break-ceilings` lifts ceilings for that one elevation.
+- **Project policy.** A `.cloudleash.json` in a repo can set `level`, `overrides` and `providers`, but only to tighten. `CLOUDLEASH_LEVEL=lockdown claude` caps one session.
+- **Machine policy.** An admin-owned `/etc/cloudleash/policy.json` (Windows: `C:\ProgramData\cloudleash\policy.json`) caps every user and project on the machine, and can only tighten.
+- **Audit.** Every ask, deny and elevation is appended to `~/.cloudleash/audit.jsonl`, with secrets masked and rotation at 5 MB. `leash log` reads it.
 
-**Contexts.** `--profile`, `AWS_PROFILE`, `aws-vault exec <profile>`, `--subscription`,
-`-SubscriptionId`, `AZURE_SUBSCRIPTION_ID` and ARM URLs are matched against `contexts`; the lowest
-ceiling wins. `leash elevate operator --for 15m --break-ceilings` lifts ceilings for that elevation only.
+**Teams.** Force-enable the plugin and forbid bypass mode with [managed settings](examples/managed-settings.json): `enabledPlugins` force-enables `cloudleash@cloudleash` so users can't turn it off, `allowManagedHooksOnly` stops other hooks while still running force-enabled plugins' hooks, and `disableBypassPermissionsMode` removes `--dangerously-skip-permissions`. The file goes in `C:\Program Files\ClaudeCode\managed-settings.json` (Windows), `/Library/Application Support/ClaudeCode/managed-settings.json` (macOS) or `/etc/claude-code/managed-settings.json` (Linux); see [Claude Code managed settings](https://code.claude.com/docs/en/managed-settings).
 
-**Audit.** Every ask/deny and every elevation is appended to `~/.cloudleash/audit.jsonl`
-(secrets masked, rotated at 5 MB). `leash log` reads it.
+**Defense in depth.** The identity Claude uses shouldn't be able to do what you don't want, hook or no hook. [`policies/`](policies) has least-privilege templates:
+- an Azure reader role without `listKeys`, data actions or log queries;
+- an AWS deny policy for billed and secret reads;
+- an SCP that stops `ai-agent`-tagged principals from blinding the account.
 
-## Limits (read this)
+## FAQ
 
-CloudLeash is a seatbelt, not the brakes:
+<details>
+<summary><b>Will it get in my way during normal dev work?</b></summary>
 
-- It sees what Claude Code shows a hook: tool calls. Anything that runs **outside** Claude Code
-  (your terminal, CI, a cron job, a compromised dependency) is not covered.
-- Classification is heuristic. Novel commands fall into `unknown` (asks), but a determined, tool-
-  aware attacker with code execution as your user can edit files directly. CloudLeash detects the
-  common tricks (`eval`, base64, encoded PowerShell, `$(...)` as the program, scheduled tasks,
-  scripts written and run in one go) and asks or blocks, but it cannot be perfect.
-- It runs as your OS user. For a hard boundary on a shared or corporate machine, deploy it through
-  **managed settings** (`allowManagedHooksOnly`, force-enabled plugin, `disableBypassPermissionsMode`)
-  — see [examples/managed-settings.json](examples/managed-settings.json).
-- If Node.js is missing or the hook crashes, `onFailure: "block"` makes Claude Code block the call
-  instead of letting it through. Run `leash doctor` after installing.
+Rarely. `git`, `npm`, `pip`, `docker build`, editing code, `az ... list/show` and `aws ... describe` pass without a prompt. The test suite includes a sweep of everyday commands that must never prompt. If something prompts that shouldn't, `leash test` shows the rule id, and you can add it to `allowRules` or open an issue.
+</details>
 
-## Defense in depth: least-privilege templates
+<details>
+<summary><b>How fast is it?</b></summary>
 
-The identity Claude uses should not be able to do what you don't want, hook or no hook. The
-[`policies/`](policies) folder has:
+About 0.2 s per tool call on Windows, most of it Node.js start-up; the analysis itself takes around 10 ms. There's no network and nothing to install beyond Node.
+</details>
 
-- `azure-ai-agent-reader.json` — custom role: control-plane reads only, no `listKeys`, no data
-  actions, no Log Analytics table queries.
-- `aws-ai-agent-deny-costly-and-secret-reads.json` — attach next to `ReadOnlyAccess`: denies
-  billed reads and secret reads.
-- `aws-scp-protect-security-services.json` — SCP: principals tagged `ai-agent=true` can never stop
-  CloudTrail, GuardDuty, Config, Security Hub or delete backups.
+<details>
+<summary><b>Is it a replacement for IAM / RBAC?</b></summary>
+
+No. It's a seatbelt that catches mistakes and hijacks before they reach the cloud, and it explains why. The real boundary is what the credentials can do: use the templates in `policies/`.
+</details>
+
+<details>
+<summary><b>What can't it stop?</b></summary>
+
+- Anything that runs outside Claude Code tool calls: your terminal, CI, a compromised package at install time.
+- An attacker who already runs code as your user outside the agent: they can edit `~/.cloudleash` directly. Use managed settings and the machine policy for that.
+- Every possible obfuscation. CloudLeash errs on the side of asking, but a parser isn't a sandbox. Pair it with an OS sandbox such as [sandbox-runtime](https://github.com/anthropic-experimental/sandbox-runtime) for defense in depth.
+- A file swapped between the check and the run. Background rewrites are flagged, but a race with another process is out of reach of any pre-run check.
+- Other agents. CloudLeash guards Claude Code; it stops Claude from launching them unguarded, not you.
+- Things you approve. Read the prompt.
+</details>
+
+<details>
+<summary><b>Does it work in <code>claude -p</code>, CI or with <code>--dangerously-skip-permissions</code>?</b></summary>
+
+Yes, and it gets stricter there. In `-p`, Claude Code turns "ask" into "deny". Under bypass mode, CloudLeash does it itself (`bypassMode: "deny"`).
+</details>
+
+<details>
+<summary><b>Why "leash"?</b></summary>
+
+You decide how long it is, and only you can lengthen it. `leash elevate operator --for 30m` gives Claude more slack for half an hour, then it snaps back.
+</details>
+
+## Tested against
+
+- **About 200 bypass attempts** in [`test/redteam.test.mjs`](test/redteam.test.mjs), from three adversarial reviews of CloudLeash itself and from published research on agent guardrails: [Claude Code security advisories](https://github.com/anthropics/claude-code/security/advisories), [GuardFall](https://labs.cloudsecurityalliance.org/research/csa-research-note-guardfall-ai-agent-shell-injection) (CSA), [Ona](https://ona.com/stories/how-claude-code-escapes-its-own-denylist-and-sandbox), [Adversa](https://adversa.ai/claude-code-security-bypass-deny-rules-disabled/) on long command chains, [Tracebit](https://tracebit.com/blog/code-exec-deception-gemini-ai-cli-hijack) on Gemini CLI, and a [study of 1,709 agent denylists](https://arxiv.org/html/2606.15549).
+- **About 130 everyday commands** that must pass without a prompt (`test/everyday.test.mjs` and the quiet list in the red-team file), so hardening doesn't turn into prompt fatigue.
+- **224 decision-table cases** across Azure, AWS, IaC, MCP and shell, on Linux, macOS and Windows with Node 18, 20 and 22 in CI.
+
+Nothing in the tests is ever executed: commands go to the analyser only.
+
+## Related projects
+
+CloudLeash focuses on what a cloud call does and costs, and on not being switched off by the agent it guards. These solve neighbouring problems and combine well with it:
+
+- [destructive_command_guard](https://github.com/Dicklesworthstone/destructive_command_guard) and [cc-safety-net](https://github.com/kenryu42/cc-safety-net): block destructive shell, git and database commands across several coding agents.
+- [DeployShield](https://github.com/matanryngler/deployshield): allows only read-only subcommands of cloud and IaC CLIs.
+- [sandbox-runtime](https://github.com/anthropic-experimental/sandbox-runtime): Anthropic's OS-level filesystem and network sandbox.
+- [lasso-security/claude-hooks](https://github.com/lasso-security/claude-hooks): prompt-injection warnings on tool output.
 
 ## Development
 
 ```bash
-npm test            # 237 decision cases + unit tests, no dependencies
-leash test --level operator -- 'Get-AzVM | Remove-AzVM -Force'
-claude --plugin-dir . # try it live
+npm test                         # decision table, red-team, everyday-command and unit tests; no dependencies
+leash test --level operator --tool PowerShell -- 'Get-AzVM | Remove-AzVM -Force'
+claude --plugin-dir .            # try it live
 claude plugin validate .
+python docs/demo/render_demo.py  # re-render the demo GIF (needs Pillow)
 ```
 
-Rules live in `lib/rules/` (one file per surface). Add a case to `test/cases.test.mjs` with the
-expected decision, then make it pass. Issues and PRs with real-world commands that slip through are
-very welcome.
+Rules live in `lib/rules/` (one file per surface). To change one, add a case with the expected decision to `test/cases.test.mjs`, then make it pass. Found a command that slips through? Please open an issue with the command and the `leash test` output.
 
 ## License
 
-MIT
+[MIT](LICENSE)
