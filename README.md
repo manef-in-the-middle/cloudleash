@@ -114,10 +114,24 @@ Several sources are secondary; [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) has 
 ## What it stops
 
 It parses commands the way a shell would, unwraps wrappers, follows scripts, and decodes what it can.
+Every route Claude has to your cloud is covered, not just the main CLI:
+
+| Route | Azure and Microsoft 365 | AWS |
+|---|---|---|
+| CLIs | `az` and its extensions (DevOps, ML, AKS, SSH...), `azd`, `azcopy`, `func`, `swa`, `bicep`, Graph CLI `mgc`, CLI for Microsoft 365 `m365` | `aws` (every service), SAM, CDK, Copilot, Amplify, `eb`, `eksctl`, Chalice, Zappa, `rain`, `kops`, `s5cmd`, `rclone` |
+| PowerShell | Az, AzureRM, AzureAD, Microsoft.Graph, Entra, MSOnline, Exchange Online, Security & Compliance, PnP, SharePoint Online, Teams, AADInternals, dbatools | AWS Tools for PowerShell: all 450 service prefixes (20,000+ cmdlets). In any letter case, module-qualified (`AWS.Tools.EC2\Remove-EC2Instance`) or splatted (`@params`) |
+| SDKs, in scripts and projects | Python, JavaScript / TypeScript, .NET, Go, Java, PHP, Ruby, Rust: `python x.py`, `node`, `deno run`, `go run .`, `dotnet run`, `java X.java`, `mvn exec:java`, `gradle run`, `cargo run`, notebooks | same |
+| REST | ARM (with `/batch`), Graph (with `$batch`), Key Vault, Storage, Log Analytics, Data Explorer, Azure OpenAI, Azure DevOps, through `az rest`, `Invoke-AzRestMethod`, `Invoke-MgGraphRequest`, curl, wget, httpie, xh, `Invoke-RestMethod`, or HTTP calls inside code | SigV4 (`curl --aws-sigv4`, `awscurl`), Query and JSON protocols, S3 REST, Bedrock |
+| Databases | Azure SQL, PostgreSQL, MySQL, Cosmos DB, Redis, Data Explorer, through `sqlcmd`, `psql`, `mysql`, `mongosh`, `redis-cli`, `cqlsh`, `Invoke-Sqlcmd`, dbatools, `az ... execute`, or code (psycopg2, pyodbc, SqlClient, redis, pymongo) with a cloud host in its connection string | RDS and Aurora, Redshift, DocumentDB, ElastiCache, Keyspaces, plus Athena, Redshift Data, RDS Data and DynamoDB PartiQL statements |
+| IaC and automation | Terraform, OpenTofu, Terragrunt, Pulumi, Bicep / ARM deployments, Ansible `azure.azcollection` | CloudFormation, CDK, SAM, Ansible `amazon.aws`, Cloud Custodian, Packer, aws-nuke, cloud-nuke |
+| Credentials | access tokens, MSAL `acquire_token*`, managed-identity endpoints (`169.254.169.254`, `$IDENTITY_ENDPOINT`) | instance metadata (IMDSv1 and v2), ECS task-role endpoint, STS, `aws-vault` / `granted` / `saml2aws` wrappers |
+| Registries and mounts | `docker` / `helm` / `crane` / `oras` / `skopeo` push and delete on `*.azurecr.io`, `blobfuse2` | the same on ECR, `mount-s3`, `s3fs`, `goofys` |
+| MCP | Azure MCP (with `extension_az` and namespace mode), Sentinel, Defender, Kusto, database query tools | AWS API MCP `call_aws`, `use_aws`-style calls, Cloud Control, DynamoDB, any `awslabs` server |
+
 Here is a sample. Run `leash test -- '<command>'` to see the verdict and rule for anything.
 
 <details>
-<summary><b>Azure</b>: CLI, Az / Graph PowerShell, ARM REST, Bicep, azd, azcopy</summary>
+<summary><b>Azure and Microsoft 365</b>: CLI, PowerShell, ARM / Graph / DevOps REST, Bicep, azd, azcopy</summary>
 
 - `az group delete`, `Remove-AzResourceGroup`, `DELETE https://management.azure.com/...`: **delete**
 - `az deployment group create --mode Complete`: **delete** (it removes everything not in the template)
@@ -125,17 +139,22 @@ Here is a sample. Run `leash test -- '<command>'` to see the verdict and rule fo
 - `az monitor diagnostic-settings delete`, Sentinel/Defender changes, `az lock delete`, `Set-AzSecurityPricing -PricingTier Free`, backup/snapshot deletion, Key Vault soft-delete off: **tamper**
 - `az role assignment create`, app/SP credential resets, federated credentials, `az vm run-command`, NSG rules from `*`, public blob access, SQL firewall `0.0.0.0-255.255.255.255`: **privileged**
 - `az account get-access-token`, `az keyvault secret show`, `az storage account keys list`, `POST .../listKeys`, `az webapp config appsettings list`, `az aks get-credentials`: **secret**
+- `New-InboxRule -ForwardTo`, `Set-Mailbox -ForwardingSmtpAddress`, `New-MailboxExportRequest`, transport rules that copy mail out: **exfil**
+- `Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $false`, mailbox audit off or bypassed, DLP / retention / alert policies removed: **tamper**
+- `New-ComplianceSearchAction -Purge`, `Search-Mailbox -DeleteContent`, `Remove-MgUser`, `Remove-SPOSite`, `DELETE https://dev.azure.com/...`: **delete**
 - `az vm create --size Standard_ND96...`, Firewall, Bastion, VPN gateways, SQL MI: always **ask**
 - `az network ddos-protection create` (about $2,944/month), reservations, savings plans: **spend**
 </details>
 
 <details>
-<summary><b>AWS</b>: CLI, AWS Tools for PowerShell, SigV4 REST, CDK, SAM, CloudFormation</summary>
+<summary><b>AWS</b>: CLI, AWS Tools for PowerShell, SigV4 REST, CDK, SAM, CloudFormation, other CLIs</summary>
 
 - `aws s3 rb --force`, `aws s3 sync --delete`, `aws s3 mv s3://...`, `terminate-instances`, `delete-stack`, `Remove-S3Bucket`: **delete**
 - `aws cloudtrail stop-logging`, `guardduty update-detector --no-enable`, `guardduty archive-findings`, `put-bucket-versioning Status=Suspended`, `rds delete-db-instance --skip-final-snapshot`, `logs put-retention-policy`, `backup delete-recovery-point`: **tamper**
 - `iam attach-role-policy`, `iam create-access-key`, `ec2 modify-snapshot-attribute` (sharing a disk with another account), `lambda create-function-url-config`, `ssm send-command`: **privileged**
 - `secretsmanager get-secret-value`, `ssm get-parameter --with-decryption`, `lambda get-function-configuration` (env vars), `configure export-credentials`, `s3 presign`: **secret**
+- `athena start-query-execution --query-string "DROP TABLE ..."`, `dynamodb execute-statement "DELETE ..."`, `redshift-data execute-statement --sql "DROP ..."`: **delete** (the statement is read, not just the API name)
+- `eb terminate`, `chalice delete`, `zappa undeploy`, `rain rm`, `kops delete`, `aws-nuke --no-dry-run`, Cloud Custodian policies with `delete` / `terminate` actions: **delete**
 - `run-instances --instance-type p5.48xlarge` and other GPU / metal / huge instances: always **ask**
 - `shield create-subscription` ($3,000/month, 1-year commitment), `ec2 purchase-*`, Savings Plans, `register-domain`: **spend**
 </details>
@@ -151,11 +170,23 @@ Here is a sample. Run `leash test -- '<command>'` to see the verdict and rule fo
 </details>
 
 <details>
+<summary><b>Code, REST and databases</b>: SDK calls, HTTP from scripts, SQL</summary>
+
+- Scripts and projects are read before they run, in eight languages: `boto3.client("s3").delete_bucket(...)`, `svc.DeleteBucket(ctx, ...)` (Go), `await rg.DeleteAsync(WaitUntil.Completed)` (.NET), `$s3->deleteBucket(...)` (PHP), `resource_groups.begin_delete`, `new DeleteBucketCommand(...)`: **delete**
+- HTTP calls in code are classified by URL and method: `requests.delete("https://management.azure.com/...")`, `fetch(url, { method: "DELETE" })`, `http.NewRequest("DELETE", ...)`. A mutating request to a URL held in a variable, in code that names a cloud API, asks.
+- `DefaultAzureCredential().get_token(...)`, `acquire_token_for_client`, `SecretClient.get_secret`: **secret**
+- `curl http://169.254.169.254/latest/meta-data/iam/security-credentials/...`, `$IDENTITY_ENDPOINT`, IMDSv2 token, ECS `169.254.170.2`, WireServer: **secret** (the machine's cloud credentials)
+- Database clients pointed at a cloud host: `sqlcmd -S x.database.windows.net -Q "DROP TABLE ..."`, `psql ... -c "TRUNCATE ..."`, `redis-cli ... FLUSHALL`, `mongosh ... --eval "db.dropDatabase()"`: **delete**; `GRANT` / `CREATE USER`: **privileged**; `xp_cmdshell`, `COPY ... PROGRAM`: **privileged**; dumps ask. SQL files (`-i`, `-f`, `\i`, `:r`) and heredocs are read. T-SQL batches without semicolons, dynamic SQL (`EXEC(@s)`, `PREPARE`, `\gexec`, `dblink_exec`, `cron.schedule`), MySQL `/*! ... */` comments and functions with side effects (`aws_s3.query_export_to_s3`, `set_config('pgaudit.log', ...)`) are classified. Reads against local databases are left alone.
+- Client escapes run on your machine whatever the database, so they are classified even for `localhost`: `psql` `\!` and backquotes, `sqlcmd` `!!`, `mysql` `system` / `--pager`, `PSQLRC` / `SQLCMDINI` startup files, and mongosh JavaScript (`child_process`, `runProgram`).
+- Data Explorer control commands (`.drop table`, `.alter ... policy retention`, `.add database admins`) are classified whether they come through REST or an MCP tool.
+</details>
+
+<details>
 <summary><b>Shell tricks</b>: what a hijacked agent tries next</summary>
 
 - Chains, pipes, subshells, `{ }` groups, `$(...)`, backticks, `<(...)`, heredocs, here-strings, and hundreds of padding commands
 - Joined quotes (`a''ws`, `"a""z"`), escapes, `$'\x61\x7a'`, brace expansion (`{az,group,delete}`), `${IFS}`, variables set earlier in the line (`x=az; $x group delete`), aliases, functions, `cd` before a relative path, `/proc/self/root/...` paths
-- Wrappers: `sudo`, `env` / `env -S`, `command`, `timeout`, `xargs`, `find -exec`, `nohup`, `watch`, `parallel`, `script -c`, `su -c`, `flock`, `busybox`, `aws-vault exec`, `npx`, `uv run`, `wsl`, `bash -c --`, `pwsh -Command`, `docker run amazon/aws-cli`, `tmux`, `screen`, `forfiles`
+- Wrappers: `sudo`, `env` / `env -S`, `command`, `timeout`, `xargs`, `find -exec`, `nohup`, `watch`, `parallel`, `script -c`, `su -c`, `flock`, `busybox`, `aws-vault exec`, `granted assume --exec`, `saml2aws exec`, `aws-okta exec`, `npx`, `uv run`, `wsl`, `bash -c --`, `pwsh -Command`, `docker run amazon/aws-cli`, `tmux`, `screen`, `forfiles`
 - `cmd.exe` syntax: carets (`a^z`), `set c=az` with `%c%` / `!c!`, `call`
 - `pwsh -EncodedCommand`, `echo <base64> | base64 -d | sh` and `base64 -d <<< ...` are decoded; `eval`, `iex`, `& ('a'+'z')`, `[scriptblock]::Create($x)` and code built at run time ask
 - Scripts are read before they run: `python x.py`, `node x.js`, `./deploy.sh`, `pwsh -File`, `.cmd`, notebooks (`jupyter nbconvert --execute`, `papermill`), `npm run`, `npm install` lifecycle scripts, `pip install .`, `make <target>`, git hooks before `git commit`. boto3 / Azure SDK / AWS SDK calls inside them are classified, after folding `"a" + "b"`, `getattr(x, "delete_bucket")` and `spawn("aws", [...])`.
@@ -172,7 +203,9 @@ Here is a sample. Run `leash test -- '<command>'` to see the verdict and rule fo
 <summary><b>MCP servers</b>: any of them</summary>
 
 - Cloud MCP servers (Azure MCP, AWS MCP, Sentinel, Defender...) follow your cloud level
-- A CLI command passed through a tool (AWS API MCP `call_aws`) is parsed like a shell command
+- A CLI command passed through a tool (AWS API MCP `call_aws`, Azure MCP `extension_az` / `extension_azd`) is parsed like a shell command
+- Structured calls (`{ "service_name": "s3", "operation_name": "delete-bucket" }`) and namespace-mode tools (`{ "command": "storage_blob_container_delete" }`) are classified by the operation they name
+- SQL, Data Explorer control commands and MongoDB code in query arguments are read: a "query" tool that runs `DROP TABLE` is a delete
 - Other servers (Slack, GitHub, Notion...) follow `mcp.nonCloud`: reads pass; writes, sends and deletes ask
 - Keys, tokens and credential files in any MCP argument are blocked as exfiltration
 - `mcp.serverAllowlist` pins the servers you trust, so a planted `.mcp.json` server can't be used silently
@@ -305,7 +338,8 @@ You decide how long it is, and only you can lengthen it. `leash elevate operator
 ## Tested against
 
 - **About 200 bypass attempts** in [`test/redteam.test.mjs`](test/redteam.test.mjs), from three adversarial reviews of CloudLeash itself and from published research on agent guardrails: [Claude Code security advisories](https://github.com/anthropics/claude-code/security/advisories), [GuardFall](https://labs.cloudsecurityalliance.org/research/csa-research-note-guardfall-ai-agent-shell-injection) (CSA), [Ona](https://ona.com/stories/how-claude-code-escapes-its-own-denylist-and-sandbox), [Adversa](https://adversa.ai/claude-code-security-bypass-deny-rules-disabled/) on long command chains, [Tracebit](https://tracebit.com/blog/code-exec-deception-gemini-ai-cli-hijack) on Gemini CLI, and a [study of 1,709 agent denylists](https://arxiv.org/html/2606.15549).
-- **About 130 everyday commands** that must pass without a prompt (`test/everyday.test.mjs` and the quiet list in the red-team file), so hardening doesn't turn into prompt fatigue.
+- **About 600 cloud-surface cases** in [`test/coverage.test.mjs`](test/coverage.test.mjs): CLIs, PowerShell modules, SDK code in eight languages, REST, database clients, IaC tools and MCP shapes for both clouds, with project fixtures, plus every bypass from an adversarial review of those surfaces.
+- **About 250 everyday commands** that must pass without a prompt (`test/everyday.test.mjs`, the quiet lists in the red-team and coverage files), so hardening doesn't turn into prompt fatigue.
 - **224 decision-table cases** across Azure, AWS, IaC, MCP and shell, on Linux, macOS and Windows with Node 18, 20 and 22 in CI.
 
 Nothing in the tests is ever executed: commands go to the analyser only.

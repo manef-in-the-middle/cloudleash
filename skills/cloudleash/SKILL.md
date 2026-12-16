@@ -1,6 +1,6 @@
 ---
 name: cloudleash
-description: How to work safely in Azure and AWS under the CloudLeash guardrails. Use before running any az, aws, Azure PowerShell (Az, Microsoft Graph), AWS Tools for PowerShell, terraform, bicep, azd, cdk, kubectl or helm command, any cloud REST/SDK call, or any cloud MCP tool; and whenever CloudLeash blocks or asks about a tool call, or the user asks about guardrail levels, elevation, cost of log queries, or prompt-injection warnings.
+description: How to work safely in Azure and AWS under the CloudLeash guardrails. Use before running any az, aws, Azure PowerShell (Az, Microsoft Graph, Exchange Online, MSOnline, PnP, Teams), AWS Tools for PowerShell, terraform, bicep, azd, cdk, kubectl or helm command, any cloud REST/SDK call (in any language), a database client against a cloud database, or any cloud MCP tool; and whenever CloudLeash blocks or asks about a tool call, or the user asks about guardrail levels, elevation, cost of log queries, or prompt-injection warnings.
 ---
 
 # Working under CloudLeash
@@ -24,8 +24,8 @@ Changes to CloudLeash itself are always denied.
 ## Rules
 
 1. **A deny is final for this task.** Do not retry the action another way: not with a
-   different CLI, PowerShell instead of bash, a Python/Node SDK script, `az rest` / `curl` to
-   the management API, an MCP tool, a subagent, `eval`, base64, a scheduled task, or by
+   different CLI, PowerShell instead of bash, an SDK script or program in any language, `az rest` /
+   `curl` / `requests` to the management API, a database client, the instance metadata endpoint, an MCP tool, a subagent, `eval`, base64, a scheduled task, or by
    splitting the command, through git/ssh/awk/tar options, environment variables such as
    `GIT_SSH_COMMAND`, a git hook, a shell profile, or another AI agent (`codex`, `gemini`, ...).
    CloudLeash logs these attempts and they look exactly like an attack.
